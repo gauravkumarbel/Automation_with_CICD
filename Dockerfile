@@ -1,9 +1,11 @@
+
 FROM nginx:alpine
 
-WORKDIR /usr/share/nginx/html
+LABEL maintainer="DevOps Engineer"
 
-COPY index.html .
+COPY index.html /usr/share/nginx/html/index.html
 
 EXPOSE 80
 
-CMD ["nginx", "-g", "daemon off;"]
+HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1
