@@ -3,72 +3,75 @@ pipeline {
     agent any
 
     environment {
-        IMAGE_NAME = 'jenkins-demo'
-        CONTAINER_NAME = 'jenkins-demo-app'
-        HOST_PORT = '8081'
+        APP_NAME = 'simple-devops'
+        IMAGE_TAG = 'v1'
+        DOCKER_IMAGE = 'simple-devops:v1'
     }
 
     stages {
 
         stage('Git Checkout') {
             steps {
-                echo 'Checking out source code'
                 checkout scm
             }
         }
 
-        stage('Git Version') {
-            steps {
-                sh 'git --version'
-                sh 'git log -1 --oneline'
-            }
-        }
-
-        stage('Docker Check') {
-            steps {
-                sh 'docker --version'
-                sh 'docker info'
-            }
-        }
-
-        stage('Build Docker Image') {
-            steps {
-                sh 'docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .'
-            }
-        }
-
-        stage('Test Image') {
-            steps {
-                sh 'docker image inspect ${IMAGE_NAME}:${BUILD_NUMBER}'
-            }
-        }
-
-        stage('Deploy Container') {
+        stage('Check Environment') {
             steps {
                 sh '''
-                    docker rm -f ${CONTAINER_NAME} || true
+                    echo "Checking Docker..."
+                    docker --version
+                    docker info
 
-                    docker run -d \
-                      --name ${CONTAINER_NAME} \
-                      -p ${HOST_PORT}:80 \
-                      ${IMAGE_NAME}:${BUILD_NUMBER}
+                    echo "Checking Kubernetes..."
+                    kubectl version --client
+
+                    echo "Checking Kind..."
+                    kind version
                 '''
             }
         }
 
-        stage('Application Test') {
+        stage('Docker Build') {
             steps {
                 sh '''
-                    for i in $(seq 1 15); do
-                        if curl -fsS http://localhost:${HOST_PORT}; then
-                            echo "Application is running"
-                            exit 0
-                        fi
-                        sleep 2
-                    done
+                    docker build \
+                    --platform linux/arm64 \
+                    -t ${DOCKER_IMAGE} .
+                '''
+            }
+        }
 
-                    echo "Application health check failed"
-                    exit 1
+        stage('Docker Test') {
+            steps {
+                sh '''
+                    docker image inspect ${DOCKER_IMAGE}
+                '''
+            }
+        }
+
+        stage('Load Image into Kind') {
+            steps {
+                sh '''
+                    kind load docker-image ${DOCKER_IMAGE}
+                '''
+            }
+        }
+
+        stage('Kubernetes Deployment') {
+            steps {
+                sh '''
+                    kubectl apply -f deployment.yaml
+                    kubectl rollout status deployment/${APP_NAME}
+                '''
+            }
+        }
+
+        stage('Deployment Verification') {
+            steps {
+                sh '''
+                    kubectl get pods
+                    kubectl get services
                 '''
             }
         }
@@ -76,12 +79,11 @@ pipeline {
 
     post {
         success {
-            echo 'CI/CD Pipeline Successful!'
+            echo 'Deployment successful!'
         }
 
         failure {
-            echo 'CI/CD Pipeline Failed!'
+            echo 'Pipeline failed. Check Jenkins console output.'
         }
     }
 }
-
